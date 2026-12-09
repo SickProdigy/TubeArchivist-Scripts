@@ -1,6 +1,8 @@
-# Tube-Archivist Scripts
+# Tube Archivist Scripts & Manager
 
-Small collection of Bash helpers used to prepare offline / archived YouTube videos for import into TubeArchivist. Written for Debian-like systems; should work in other Linux distributions with Bash and standard GNU utilities.
+Includes a [channel management GUI](manager/README.md) for previewing videos by channel, type and duration, then deleting and ignoring selected videos.
+
+The original collection of Bash helpers used to prepare offline / archived YouTube videos for import into TubeArchivist. Written for Debian-like systems; should work in other Linux distributions with Bash and standard GNU utilities.
 
 ---
 
