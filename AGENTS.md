@@ -14,3 +14,7 @@
 - Channel type statistics use exact keyed Elasticsearch filters for `streams` and
   `shorts`, including zero values. Keep type count links scoped to the selected
   channel and type; sorting/filtering happens before pagination.
+- Offline import GUI operations live in `manager/imports.py` and `/imports`.
+  Restrict directory browsing to `IMPORT_ROOTS`, refuse symlinks/collisions/stale
+  previews, preserve unrelated JSON and back up original sidecars before changes.
+  Never test file mutation on owner media: use task-owned fixture directories.

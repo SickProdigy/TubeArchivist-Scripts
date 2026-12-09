@@ -28,7 +28,8 @@ jobs for videos selected for removal.
 
 Build the repository Dockerfile and mount a writable directory at `/data`, owned
 by UID 1000. The container needs network access to Tube Archivist and Elasticsearch,
-not Docker socket access or a media mount. Environment variables:
+not Docker socket access or a live archive mount. Import helpers additionally need
+explicit writable mounts for the working directories listed in `IMPORT_ROOTS`. Environment variables:
 
 - `TA_URL`: Tube Archivist base URL, e.g. `http://tubearchivist:8000`
 - `TA_TOKEN`: administrator API token
@@ -91,3 +92,48 @@ The matching-channel summary includes stream/Shorts counts and combined size.
 The video preview also supports **Streams + Shorts** together. These controls
 inspect and clean existing archived videos; they do not change channel download
 preferences or create an automatic deletion rule.
+
+## Run offline import helpers in the GUI
+
+Open **Import helpers** from the archive navigation (`/imports`). Choose an
+available folder, browse to a subdirectory or enter its relative path and click
+**Open directory**. Choose naming and metadata steps, preview their changes, then
+apply the reviewed plan. Progress and recently completed filenames remain visible
+on the page. Reloading reconnects to an active job in the same browser.
+
+The GUI implements the operations of the original Bash helpers in Python so it
+can preview exactly what it will change. It does not execute arbitrary shell
+commands. Existing scripts remain independent and unchanged.
+
+| Original helpers | GUI operation |
+| --- | --- |
+| `convert-()-to-[].bash`, `move-[id]-to-end-filename.bash` | Move an 11-character ID in parentheses/brackets to trailing `[ID]`, preserving other parentheses |
+| `move-find-id-to-end-filename.bash` | Convert `date - number - ID - title` to `date - number - title [ID]` |
+| `create-json-alongside-each-file.bash` | Create missing metadata from an editable JSON template; preserve existing sidecars |
+| `insert-id-into-json.bash` | Set `id` from trailing `[ID]` |
+| `insert-title-into-json.bash` | Set `title` from the basename without trailing ID |
+| `insert-date-into-json.bash` | Set `upload_date` from a valid YYYYMMDD prefix |
+| `insert-channel-id-into-json.bash` | Derive `channel_id` from `uploader_url`, or use entered channel ID and uploader fields |
+
+The template applies only to new JSON files. Selected field helpers update existing
+JSON while preserving unrelated fields. Missing IDs/dates produce notices instead
+of invented metadata. Recognized video extensions are MP4, MKV, MOV, AVI, WebM and
+M4V (case insensitive); standalone `.info.json` files can also be updated.
+Matching `.info.json` files follow video renames. Other sidecars, including subtitles
+and thumbnails, remain in place. Each run is limited to one directory, not recursive.
+
+Configure `IMPORT_ROOTS` as a JSON object of display names to container directories
+and bind those directories in Compose. No filesystem outside those roots is browsable
+through the helpers. Symlink directories and linked source files are rejected.
+Do not mount the live archive as an import root. Use completed downloads and stop
+processes writing to the selected directory before applying changes.
+
+Previews expire after one hour. Runs recheck source identity and modification time,
+refuse destination collisions and preserve original JSON plus the complete run plan
+under `/data/import-backups/<job-id>/`. Media is renamed using no-overwrite link/unlink
+operations on the same filesystem; media bytes are not copied or transcoded. JSON is
+written through a temporary file and replaced after the backup. An error stops the
+run: earlier completed files remain changed. Review the backup plan and job record
+before retrying an interrupted run. Metadata backups are not media backups or an
+automatic rollback. Previewing again is safe and skips already-completed metadata.
+Preparation does not automatically trigger Tube Archivist's manual import task.

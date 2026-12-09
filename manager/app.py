@@ -1,5 +1,6 @@
 """Channel cleanup: preview, persist native ignore records, delete through TA API."""
 from concurrent.futures import ThreadPoolExecutor
+from manager import imports
 import base64
 import hmac
 import json
@@ -188,6 +189,24 @@ def run_job(job):
         LOCK.release()
 
 
+def run_import_job(job):
+    def progress(source):
+        job['completed'].append(source)
+        save(job['id'] + '.json', job)
+    try:
+        imports.apply(job['plan'], DATA / 'import-backups' / job['id'], progress)
+        job['status'] = 'complete'
+    except Exception as error:
+        job['status'] = 'failed'
+        job['error'] = str(error) if isinstance(error, (ValueError, PermissionError, FileExistsError, FileNotFoundError)) else 'Import operation failed; review the retained plan and backups.'
+        print('Import job', job['id'], 'failed:', type(error).__name__, flush=True)
+    finally:
+        try:
+            save(job['id'] + '.json', job)
+        finally:
+            LOCK.release()
+
+
 class Handler(BaseHTTPRequestHandler):
     def reply(self, status, value, content_type='application/json'):
         raw = value.encode() if isinstance(value, str) else json.dumps(value).encode()
@@ -217,6 +236,12 @@ class Handler(BaseHTTPRequestHandler):
         try:
             if self.path == '/':
                 return self.reply(200, Path(__file__).with_name('index.html').read_text().replace('__CSRF__', CSRF), 'text/html; charset=utf-8')
+            if self.path == '/imports':
+                return self.reply(200, Path(__file__).with_name('imports.html').read_text().replace('__CSRF__', CSRF), 'text/html; charset=utf-8')
+            if self.path == '/api/import/config':
+                return self.reply(200, {'roots': list(imports.roots()), 'template': {
+                    'description': None, 'categories': None, 'tags': None,
+                    'thumbnail': None, 'view_count': None}})
             if self.path == '/api/dashboard':
                 return self.reply(200, dashboard())
             if self.path == '/api/channels':
@@ -224,7 +249,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply(200, sorted([{'id': v['channel_id'], 'name': v['channel_name']} for v in rows], key=lambda v: v['name'].lower()))
             if re.fullmatch(r'/api/jobs/[a-f0-9]{32}', self.path):
                 job = json.loads((DATA / (self.path.rsplit('/', 1)[1] + '.json')).read_text())
-                return self.reply(200, {k: v for k, v in job.items() if k != 'videos'})
+                return self.reply(200, {k: v for k, v in job.items() if k not in ('videos', 'plan')})
             self.reply(404, {'error': 'Not found'})
         except Exception:
             self.reply(502, {'error': 'Cannot load archive data'})
@@ -239,6 +264,32 @@ class Handler(BaseHTTPRequestHandler):
             if not 0 < size <= 1048576:
                 raise ValueError('Invalid request size')
             body = json.loads(self.rfile.read(size))
+            if self.path == '/api/import/browse':
+                return self.reply(200, imports.browse(body.get('root'), body.get('path', '')))
+            if self.path == '/api/import/preview':
+                plan = imports.plan(body)
+                batch = uuid.uuid4().hex
+                save(batch + '.import-preview.json', {'created': time.time(), 'plan': plan})
+                return self.reply(200, dict(batch=batch, **imports.summary(plan)))
+            if self.path == '/api/import/run':
+                batch = body.get('batch', '')
+                if not re.fullmatch('[a-f0-9]{32}', batch):
+                    raise ValueError('Preview the directory first')
+                saved = json.loads((DATA / (batch + '.import-preview.json')).read_text())
+                if time.time() - saved['created'] > 3600 or not saved['plan']['rows']:
+                    raise ValueError('Preview is empty or expired; preview again')
+                if not LOCK.acquire(blocking=False):
+                    return self.reply(409, {'error': 'Another operation is running; wait for it to finish'})
+                job = dict(id=uuid.uuid4().hex, kind='import', status='running', plan=saved['plan'],
+                           completed=[], total=len(saved['plan']['rows']))
+                job['backup'] = 'import-backups/' + job['id']
+                try:
+                    save(job['id'] + '.json', job)
+                    threading.Thread(target=run_import_job, args=(job,), daemon=True).start()
+                except Exception:
+                    LOCK.release()
+                    raise
+                return self.reply(202, {'id': job['id']})
             if self.path == '/api/preview':
                 rows = preview(body)
                 batch = uuid.uuid4().hex
@@ -266,10 +317,11 @@ class Handler(BaseHTTPRequestHandler):
                     raise
                 return self.reply(202, {'id': job['id']})
             self.reply(404, {'error': 'Not found'})
-        except (ValueError, KeyError, FileNotFoundError):
-            self.reply(400, {'error': 'Invalid request; reload and preview again'})
+        except (ValueError, KeyError, FileNotFoundError, PermissionError) as error:
+            message = str(error) if self.path.startswith('/api/import/') else 'Invalid request; reload and preview again'
+            self.reply(400, {'error': message})
         except Exception:
-            self.reply(502, {'error': 'Archive request failed; no deletion batch started'})
+            self.reply(502, {'error': 'Import request failed; check directory permissions.' if self.path.startswith('/api/import/') else 'Archive request failed; no deletion batch started'})
 
 
 if __name__ == '__main__':
@@ -282,6 +334,7 @@ if __name__ == '__main__':
         job = json.loads(path.read_text())
         if job.get('status') == 'running':
             job['status'] = 'interrupted'
-            job['error'] = 'Server restarted. Preview remaining videos to continue; completed IDs stay ignored.'
+            job['error'] = ('Server restarted. Review the import plan and metadata backups before previewing again.'
+                            if job.get('kind') == 'import' else 'Server restarted. Preview remaining videos to continue; completed IDs stay ignored.')
             save(path.name, job)
     ThreadingHTTPServer(('0.0.0.0', 8080), Handler).serve_forever()
