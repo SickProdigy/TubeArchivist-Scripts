@@ -91,4 +91,47 @@ class DashboardTest(unittest.TestCase):
         self.assertIsNone(data['watch'])
         self.assertEqual(list(data['errors']),['watch'])
 
+class ChannelCustomizationsTest(unittest.TestCase):
+    def test_explicit_zero_and_false_are_overrides(self):
+        channel={'channel_name':'Test','channel_subscribed':True,'channel_overwrites':{
+            'subscriptions_live_channel_size':0,'integrate_sponsorblock':False,
+            'autodelete_days':0,'download_format':''}}
+        config={'subscriptions':{'channel_size':50,'live_channel_size':25,'shorts_channel_size':0},
+                'downloads':{'format':'bestvideo+bestaudio','autodelete_days':7,
+                             'integrate_sponsorblock':True,'pot_provider_url':'private-secret'}}
+        with patch.object(app,'ta',side_effect=[channel,config]):
+            result=app.channel_customizations('UC'+'x'*22)
+        rows={r['key']:r for r in result['settings']}
+        self.assertEqual(rows['subscriptions_live_channel_size']['effective'],0)
+        self.assertEqual(rows['subscriptions_live_channel_size']['source'],'channel')
+        self.assertIs(rows['integrate_sponsorblock']['effective'],False)
+        self.assertEqual(rows['integrate_sponsorblock']['source'],'channel')
+        self.assertEqual(rows['autodelete_days']['source'],'channel')
+        self.assertEqual(rows['download_format']['effective'],'bestvideo+bestaudio')
+        self.assertEqual(rows['download_format']['source'],'global')
+        self.assertEqual(rows['subscriptions_shorts_channel_size']['effective'],0)
+        self.assertEqual(rows['subscriptions_shorts_channel_size']['source'],'global')
+        self.assertEqual(rows['index_playlists']['source'],'default')
+        self.assertNotIn('private-secret',str(result))
+
+    def test_global_failure_keeps_custom_settings_and_marks_inheritance_unknown(self):
+        channel={'channel_name':'Test','channel_overwrites':{'subscriptions_live_channel_size':0}}
+        with patch.object(app,'ta',side_effect=[channel,RuntimeError('offline')]):
+            result=app.channel_customizations('UC'+'x'*22)
+        rows={r['key']:r for r in result['settings']}
+        self.assertFalse(result['global_available'])
+        self.assertEqual(rows['subscriptions_live_channel_size']['source'],'channel')
+        self.assertEqual(rows['subscriptions_shorts_channel_size']['source'],'unavailable')
+        self.assertEqual(rows['index_playlists']['source'],'default')
+
+    def test_null_override_inherits_and_invalid_channel_is_rejected(self):
+        channel={'channel_name':'Test','channel_overwrites':{'download_format':None}}
+        with patch.object(app,'ta',side_effect=[channel,{'downloads':{'format':'best'}}]) as ta:
+            result=app.channel_customizations('UC'+'x'*22)
+            self.assertEqual(ta.call_args_list[0].args[0],'api/channel/UC'+'x'*22+'/')
+        self.assertEqual(next(r for r in result['settings'] if r['key']=='download_format')['source'],'global')
+        with patch.object(app,'ta') as ta:
+            with self.assertRaises(ValueError):app.channel_customizations('../settings')
+            ta.assert_not_called()
+
 if __name__ == '__main__': unittest.main()

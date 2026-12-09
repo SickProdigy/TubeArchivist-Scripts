@@ -137,3 +137,23 @@ run: earlier completed files remain changed. Review the backup plan and job reco
 before retrying an interrupted run. Metadata backups are not media backups or an
 automatic rollback. Previewing again is safe and skips already-completed metadata.
 Preparation does not automatically trigger Tube Archivist's manual import task.
+
+## Channel customizations
+
+Video management shows current channel overrides, global defaults and effective
+settings for download format, watched-video auto-delete, channel playlist indexing,
+SponsorBlock and video/stream/Shorts subscription scan limits. Values are fetched
+from Tube Archivist's channel and application-settings APIs whenever the selected
+channel changes. Refresh settings reloads them without changing a video selection.
+Responses from older channel selections are discarded if they arrive late.
+
+Explicit zero and false overrides are retained. A scan limit of zero disables that
+type's subscription discovery; an empty download-format override inherits the global
+format, matching Tube Archivist. Playlist indexing defaults off when not customized
+and has no corresponding global setting. If global settings cannot be read, channel
+overrides still appear and inherited values are marked unavailable. Only the supported
+settings are returned, not the complete application configuration.
+
+This panel displays settings. The native-channel link opens Tube Archivist for edits;
+set optional `TA_PUBLIC_URL` to its browser-accessible base URL to enable that link.
+Scan limits do not delete existing videos or prevent manually requested downloads.

@@ -109,6 +109,45 @@ def dashboard():
     return result
 
 
+def channel_customizations(channel_id):
+    """Expose only supported channel settings, resolving global inheritance."""
+    if not re.fullmatch(r'UC[A-Za-z0-9_-]{22}', channel_id):
+        raise ValueError('Invalid channel ID')
+    channel = ta(f'api/channel/{channel_id}/')
+    try:
+        config = ta('api/appsettings/config/')
+        config_available = True
+    except Exception:
+        config = {}
+        config_available = False
+    overwrites = channel.get('channel_overwrites') or {}
+    fields = [
+        ('subscriptions_channel_size', 'Video scan limit', 'subscriptions', 'channel_size', 'scan'),
+        ('subscriptions_live_channel_size', 'Stream scan limit', 'subscriptions', 'live_channel_size', 'scan'),
+        ('subscriptions_shorts_channel_size', 'Shorts scan limit', 'subscriptions', 'shorts_channel_size', 'scan'),
+        ('download_format', 'Download format', 'downloads', 'format', 'format'),
+        ('autodelete_days', 'Auto-delete watched', 'downloads', 'autodelete_days', 'days'),
+        ('index_playlists', 'Index channel playlists', None, None, 'boolean'),
+        ('integrate_sponsorblock', 'SponsorBlock', 'downloads', 'integrate_sponsorblock', 'boolean'),
+    ]
+    rows = []
+    for key, label, section, global_key, kind in fields:
+        override = overwrites.get(key)
+        # TA treats an empty download-format override as global fallback.
+        customized = bool(override) if kind == 'format' else override is not None
+        available = config_available if section else True
+        global_value = config.get(section, {}).get(global_key) if section else False
+        rows.append(dict(key=key, label=label, kind=kind, override=override,
+                         customized=customized, global_value=global_value,
+                         global_available=available,
+                         effective=override if customized else global_value,
+                         source='channel' if customized else ('global' if section else 'default') if available else 'unavailable'))
+    public = os.environ.get('TA_PUBLIC_URL', '').rstrip('/')
+    url = f'{public}/channel/{channel_id}/' if public.startswith(('https://', 'http://')) else None
+    return dict(id=channel_id, name=channel['channel_name'], subscribed=channel.get('channel_subscribed', False),
+                settings=rows, global_available=config_available, url=url)
+
+
 def preview(filters):
     channel = filters.get('channel', '')
     if not re.fullmatch(r'UC[A-Za-z0-9_-]{22}', channel):
@@ -244,6 +283,8 @@ class Handler(BaseHTTPRequestHandler):
                     'thumbnail': None, 'view_count': None}})
             if self.path == '/api/dashboard':
                 return self.reply(200, dashboard())
+            if re.fullmatch(r'/api/channels/UC[A-Za-z0-9_-]{22}/customizations', self.path):
+                return self.reply(200, channel_customizations(self.path.split('/')[3]))
             if self.path == '/api/channels':
                 rows = search('ta_channel', {'match_all': {}})
                 return self.reply(200, sorted([{'id': v['channel_id'], 'name': v['channel_name']} for v in rows], key=lambda v: v['name'].lower()))

@@ -18,3 +18,6 @@
   Restrict directory browsing to `IMPORT_ROOTS`, refuse symlinks/collisions/stale
   previews, preserve unrelated JSON and back up original sidecars before changes.
   Never test file mutation on owner media: use task-owned fixture directories.
+- Channel customization display reads native channel/global APIs and distinguishes
+  explicit zero/false overrides from inheritance. Do not return unrelated global
+  settings; mark inherited values unknown if the global API is unavailable.
