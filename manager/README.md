@@ -55,3 +55,20 @@ Tests cover scope, strict duration, full pagination and refusing deletion when
 ignore verification fails. Live acceptance should additionally check authenticated
 preview, rejected unauthenticated and CSRF requests, and post-delete archive/ignore
 state. Existing Bash import helpers remain independent of the manager.
+
+## Archive dashboard
+
+The landing page includes native Tube Archivist archive totals, active/inactive
+breakdowns, video/stream/Shorts totals, channel and playlist counts, pending and
+ignored queue counts, watch progress and recent download history. Statistics are
+read through authenticated Tube Archivist stats APIs. A failed section reports
+unavailability without preventing the other sections from loading.
+
+Channel rankings and the searchable channel table use exact per-channel size,
+duration and video counts from paginated Elasticsearch composite aggregations.
+Channels without archived videos remain in the directory. Search by channel name,
+filter by subscription, and sort by media size, duration, video count or name.
+Click a ranked channel or directory entry to open its complete video preview;
+this action does not delete anything. All metrics use archived metadata, not a
+filesystem scan. Media sizes use binary units (GiB/TiB) to match Tube Archivist.
+Use Refresh archive to update the dashboard; deletion jobs refresh it on completion.

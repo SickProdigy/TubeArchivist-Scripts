@@ -1,4 +1,5 @@
 """Channel cleanup: preview, persist native ignore records, delete through TA API."""
+from concurrent.futures import ThreadPoolExecutor
 import base64
 import hmac
 import json
@@ -48,6 +49,48 @@ def search(index, query):
         if len(hits) < 500:
             return rows
         body['search_after'] = hits[-1]['sort']
+
+
+def channel_inventory():
+    """Exact per-channel aggregates, including channels with no archived videos."""
+    channels = {v['channel_id']: dict(id=v['channel_id'], name=v['channel_name'],
+                subscribed=bool(v.get('channel_subscribed')), active=v.get('channel_active'),
+                doc_count=0, media_size=0, duration=0)
+                for v in search('ta_channel', {'match_all': {}})}
+    composite = {'size': 500, 'sources': [{'channel': {'terms': {'field': 'channel.channel_id'}}}]}
+    while True:
+        body = {'size': 0, 'aggs': {'channels': {'composite': composite, 'aggs': {
+            'media_size': {'sum': {'field': 'media_size'}},
+            'duration': {'sum': {'field': 'player.duration'}},
+            'name': {'top_hits': {'size': 1, '_source': ['channel.channel_name']}}
+        }}}}
+        result = es('ta_video/_search', 'POST', body)['aggregations']['channels']
+        for bucket in result['buckets']:
+            cid = bucket['key']['channel']
+            fallback = bucket['name']['hits']['hits'][0]['_source']['channel']['channel_name']
+            row = channels.setdefault(cid, dict(id=cid, name=fallback, subscribed=False, active=None))
+            row.update(doc_count=bucket['doc_count'], media_size=int(bucket['media_size']['value']),
+                       duration=int(bucket['duration']['value']))
+        if not result.get('after_key') or not result['buckets']:
+            break
+        composite['after'] = result['after_key']
+    return list(channels.values())
+
+
+def dashboard():
+    """Fetch native archive statistics independently so one failure stays local."""
+    sections = ('video', 'channel', 'playlist', 'download', 'watch', 'downloadhist')
+    result = {'generated': int(time.time()), 'errors': {}}
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        jobs = {name: pool.submit(ta, f'api/stats/{name}/') for name in sections}
+        jobs['channels'] = pool.submit(channel_inventory)
+        for name, job in jobs.items():
+            try:
+                result[name] = job.result()
+            except Exception:
+                result[name] = None
+                result['errors'][name] = 'Unavailable; try refreshing.'
+    return result
 
 
 def preview(filters):
@@ -158,6 +201,8 @@ class Handler(BaseHTTPRequestHandler):
         try:
             if self.path == '/':
                 return self.reply(200, Path(__file__).with_name('index.html').read_text().replace('__CSRF__', CSRF), 'text/html; charset=utf-8')
+            if self.path == '/api/dashboard':
+                return self.reply(200, dashboard())
             if self.path == '/api/channels':
                 rows = search('ta_channel', {'match_all': {}})
                 return self.reply(200, sorted([{'id': v['channel_id'], 'name': v['channel_name']} for v in rows], key=lambda v: v['name'].lower()))

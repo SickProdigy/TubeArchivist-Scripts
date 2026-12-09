@@ -36,4 +36,39 @@ class CleanupTest(unittest.TestCase):
         with patch.object(app,'es',side_effect=[{'hits':{'hits':first}},{'hits':{'hits':[{'_source':{'youtube_id':'last'},'sort':[500]}]}}]):
             self.assertEqual(len(app.search('ta_video',{'match_all':{}})),501)
 
+class DashboardTest(unittest.TestCase):
+    def test_inventory_pages_and_preserves_empty_channels(self):
+        def bucket(cid, name, count, size, duration):
+            return {'key': {'channel': cid}, 'doc_count': count,
+                    'media_size': {'value': size}, 'duration': {'value': duration},
+                    'name': {'hits': {'hits': [{'_source': {'channel': {'channel_name': name}}}]}}}
+        requests=[]
+        pages = [
+            {'buckets': [bucket('a', 'A', 2, 300, 400)], 'after_key': {'channel': 'a'}},
+            {'buckets': [bucket('orphan', 'Orphan', 1, 50, 60)]}]
+        def fake_es(path, method, body):
+            import copy
+            requests.append(copy.deepcopy(body))
+            return {'aggregations': {'channels': pages.pop(0)}}
+        channels=[{'channel_id':'a','channel_name':'A','channel_subscribed':True},
+                  {'channel_id':'empty','channel_name':'Empty','channel_subscribed':False}]
+        with patch.object(app,'search',return_value=channels), patch.object(app,'es',side_effect=fake_es):
+            rows={r['id']:r for r in app.channel_inventory()}
+        self.assertEqual(rows['a']['media_size'],300)
+        self.assertTrue(rows['a']['subscribed'])
+        self.assertEqual(rows['empty']['doc_count'],0)
+        self.assertEqual(rows['orphan']['name'],'Orphan')
+        self.assertEqual(requests[1]['aggs']['channels']['composite']['after'],{'channel':'a'})
+
+    def test_one_stats_failure_keeps_other_sections(self):
+        def fake_ta(path):
+            if path=='api/stats/watch/': raise RuntimeError('unavailable')
+            return {'doc_count':4}
+        with patch.object(app,'ta',side_effect=fake_ta), patch.object(app,'channel_inventory',return_value=[]):
+            data=app.dashboard()
+        self.assertEqual(data['video']['doc_count'],4)
+        self.assertEqual(data['channels'],[])
+        self.assertIsNone(data['watch'])
+        self.assertEqual(list(data['errors']),['watch'])
+
 if __name__ == '__main__': unittest.main()
