@@ -55,13 +55,19 @@ def channel_inventory():
     """Exact per-channel aggregates, including channels with no archived videos."""
     channels = {v['channel_id']: dict(id=v['channel_id'], name=v['channel_name'],
                 subscribed=bool(v.get('channel_subscribed')), active=v.get('channel_active'),
-                doc_count=0, media_size=0, duration=0)
+                doc_count=0, media_size=0, duration=0,
+                **{f'{kind}_{metric}': 0 for kind in ('streams', 'shorts', 'mixed')
+                   for metric in ('count', 'size', 'duration', 'percent')})
                 for v in search('ta_channel', {'match_all': {}})}
     composite = {'size': 500, 'sources': [{'channel': {'terms': {'field': 'channel.channel_id'}}}]}
     while True:
         body = {'size': 0, 'aggs': {'channels': {'composite': composite, 'aggs': {
             'media_size': {'sum': {'field': 'media_size'}},
             'duration': {'sum': {'field': 'player.duration'}},
+            'types': {'filters': {'filters': {kind: {'term': {'vid_type': kind}}
+                      for kind in ('streams', 'shorts')}}, 'aggs': {
+                'media_size': {'sum': {'field': 'media_size'}},
+                'duration': {'sum': {'field': 'player.duration'}}}},
             'name': {'top_hits': {'size': 1, '_source': ['channel.channel_name']}}
         }}}}
         result = es('ta_video/_search', 'POST', body)['aggregations']['channels']
@@ -71,6 +77,15 @@ def channel_inventory():
             row = channels.setdefault(cid, dict(id=cid, name=fallback, subscribed=False, active=None))
             row.update(doc_count=bucket['doc_count'], media_size=int(bucket['media_size']['value']),
                        duration=int(bucket['duration']['value']))
+            for kind in ('streams', 'shorts'):
+                typed = bucket['types']['buckets'][kind]
+                row.update({f'{kind}_count': typed['doc_count'],
+                            f'{kind}_size': int(typed['media_size']['value']),
+                            f'{kind}_duration': int(typed['duration']['value'])})
+            for metric in ('count', 'size', 'duration'):
+                row[f'mixed_{metric}'] = row[f'streams_{metric}'] + row[f'shorts_{metric}']
+            for kind in ('streams', 'shorts', 'mixed'):
+                row[f'{kind}_percent'] = 100 * row[f'{kind}_count'] / row['doc_count'] if row['doc_count'] else 0
         if not result.get('after_key') or not result['buckets']:
             break
         composite['after'] = result['after_key']
@@ -100,9 +115,10 @@ def preview(filters):
     clauses = [{'term': {'channel.channel_id': channel}}]
     kind = filters.get('type', '')
     if kind:
-        if kind not in ('videos', 'streams', 'shorts'):
+        if kind not in ('videos', 'streams', 'shorts', 'streams_shorts'):
             raise ValueError('Invalid video type')
-        clauses.append({'term': {'vid_type': kind}})
+        clauses.append({'terms': {'vid_type': ['streams', 'shorts']}} if kind == 'streams_shorts'
+                       else {'term': {'vid_type': kind}})
     hours = float(filters.get('hours') or 0)
     if not 0 <= hours <= 10000:
         raise ValueError('Invalid duration')

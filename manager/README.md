@@ -72,3 +72,22 @@ Click a ranked channel or directory entry to open its complete video preview;
 this action does not delete anything. All metrics use archived metadata, not a
 filesystem scan. Media sizes use binary units (GiB/TiB) to match Tube Archivist.
 Use Refresh archive to update the dashboard; deletion jobs refresh it on completion.
+
+### Find unexpected streams and Shorts
+
+The channel directory opens with **Contains: Streams or Shorts**, sorted by their
+combined count, highest first. Each row shows separate stream and Shorts counts
+and sizes, plus their combined percentage of the channel's archived videos.
+Click either type count to open a preview limited to that channel and type.
+
+Filter for streams, Shorts, both types, neither type, or all channels. Combine
+these filters with name search and subscription status. Sort ascending or descending
+by individual or combined counts, individual percentages or combined percentage,
+individual or combined sizes, stream or Shorts duration, total count/size/duration,
+or channel name. Column headings select a sort field and reverse its direction.
+Sorting and filters apply to the full channel inventory before pagination.
+The matching-channel summary includes stream/Shorts counts and combined size.
+
+The video preview also supports **Streams + Shorts** together. These controls
+inspect and clean existing archived videos; they do not change channel download
+preferences or create an automatic deletion rule.

@@ -11,3 +11,6 @@
   `tubearchivist/manager.compose.yml`. Build with `--builder server-isolated`;
   recovery/startup uses `up -d --no-build`.
 - Test with `python3 -m unittest discover -s tests -v`.
+- Channel type statistics use exact keyed Elasticsearch filters for `streams` and
+  `shorts`, including zero values. Keep type count links scoped to the selected
+  channel and type; sorting/filtering happens before pagination.

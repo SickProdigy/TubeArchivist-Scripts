@@ -41,6 +41,9 @@ class DashboardTest(unittest.TestCase):
         def bucket(cid, name, count, size, duration):
             return {'key': {'channel': cid}, 'doc_count': count,
                     'media_size': {'value': size}, 'duration': {'value': duration},
+                    'types': {'buckets': {
+                        'streams': {'doc_count': 1, 'media_size': {'value': 100}, 'duration': {'value': 150}},
+                        'shorts': {'doc_count': 0, 'media_size': {'value': 0}, 'duration': {'value': 0}}}},
                     'name': {'hits': {'hits': [{'_source': {'channel': {'channel_name': name}}}]}}}
         requests=[]
         pages = [
@@ -55,10 +58,27 @@ class DashboardTest(unittest.TestCase):
         with patch.object(app,'search',return_value=channels), patch.object(app,'es',side_effect=fake_es):
             rows={r['id']:r for r in app.channel_inventory()}
         self.assertEqual(rows['a']['media_size'],300)
+        self.assertEqual(rows['a']['streams_count'],1)
+        self.assertEqual(rows['a']['streams_size'],100)
+        self.assertEqual(rows['a']['streams_duration'],150)
+        self.assertEqual(rows['a']['mixed_percent'],50)
+        self.assertEqual(rows['a']['shorts_count'],0)
+        self.assertEqual(rows['empty']['mixed_count'],0)
+        self.assertEqual(rows['empty']['streams_percent'],0)
+        self.assertEqual(rows['orphan']['mixed_count'],1)
+        self.assertEqual(requests[0]['aggs']['channels']['aggs']['types']['filters']['filters']['streams'],
+                         {'term': {'vid_type': 'streams'}})
         self.assertTrue(rows['a']['subscribed'])
         self.assertEqual(rows['empty']['doc_count'],0)
         self.assertEqual(rows['orphan']['name'],'Orphan')
         self.assertEqual(requests[1]['aggs']['channels']['composite']['after'],{'channel':'a'})
+
+    def test_combined_type_preview_scopes_both_types(self):
+        with patch.object(app,'search',return_value=[]) as search:
+            app.preview({'channel':'UC'+'x'*22,'type':'streams_shorts'})
+        filters=search.call_args.args[1]['bool']['filter']
+        self.assertIn({'terms':{'vid_type':['streams','shorts']}},filters)
+        self.assertIn({'term':{'channel.channel_id':'UC'+'x'*22}},filters)
 
     def test_one_stats_failure_keeps_other_sections(self):
         def fake_ta(path):
