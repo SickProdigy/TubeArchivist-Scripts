@@ -157,3 +157,8 @@ settings are returned, not the complete application configuration.
 This panel displays settings. The native-channel link opens Tube Archivist for edits;
 set optional `TA_PUBLIC_URL` to its browser-accessible base URL to enable that link.
 Scan limits do not delete existing videos or prevent manually requested downloads.
+
+The customization panel starts collapsed with a compact video/stream/Shorts scan
+summary. Expand it to inspect detailed overrides. Channel and type-count links
+collapse the panel and scroll to the video results after the preview finishes,
+rather than stopping at the management heading above the settings.
